@@ -146,8 +146,9 @@
       try { msg = JSON.parse(event.data); } catch { return; }
       if (!msg) return;
       if (msg.type === "control") {
-        if (msg.action === "start" || msg.action === "reset" || msg.action === "restart") {
-          window.dispatchEvent(new CustomEvent("osc-control", { detail: msg.action }));
+        const action = typeof msg.action === "string" ? msg.action : msg.action?.action;
+        if (action === "start" || action === "reset" || action === "restart") {
+          window.dispatchEvent(new CustomEvent("osc-control", { detail: "restart" }));
         }
         return;
       }

@@ -204,9 +204,9 @@ export function createOsc(station) {
         const run = controlCommand(station, message);
         if (!run?.down) continue;
         controlSeq += 1;
-        controlAction = run.action;
-        console.log(`osc in /${station}/${run.action}`);
-        onControl({ action: run.action, seq: controlSeq });
+        controlAction = "restart";
+        console.log(`osc in /${station}/${run.action} · restart`);
+        onControl("restart");
       }
     });
     inbound.bind(listenPort, "0.0.0.0", () => {

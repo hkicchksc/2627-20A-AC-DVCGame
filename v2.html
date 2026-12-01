@@ -1163,7 +1163,7 @@
       if (started) return;
       started = true;
       lastPlayerInputAt = Date.now();
-      deal(images[0]);
+      deal(images[round % images.length]);
     }
     const mapPromptEl = document.querySelector('#map-prompt');
     const mapFileStatus = document.querySelector('#map-file-status');
@@ -1271,7 +1271,7 @@
       event.preventDefault();
       onNamed(name);
     });
-    function restartGame() {
+    function restartGame(imageAt = 0) {
       if (winTimer) clearTimeout(winTimer);
       if (timerInterval) clearInterval(timerInterval);
       if (overallTimerInterval) clearInterval(overallTimerInterval);
@@ -1288,7 +1288,7 @@
       idleAnimationResumeTimer = 0;
       started = false;
       lastPlayerInputAt = 0;
-      round = 0;
+      round = imageAt;
       stage = 1;
       mix = { 1: 1, 2: 2 };
       at = animationLevel === 3 ? [0, 16, 9, 0, 8] : [0, CENTER, CENTER];
@@ -1377,14 +1377,8 @@
     setInterval(centralStatus, 1000);
     centralStatus();
     window.addEventListener('osc-control', (event) => {
-      if (event.detail === 'reset') restartGame();
-      else if (event.detail === 'restart') {
-        restartGame();
-        begin();
-      } else if (event.detail === 'start') {
-        if (started) restartGame();
-        begin();
-      } else return;
+      if (event.detail !== 'restart') return;
+      restartGame((round + 1) % images.length);
       centralStatus();
     });
     begin();
