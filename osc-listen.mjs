@@ -125,6 +125,26 @@ function runAction(parts, stationName) {
   return "";
 }
 
+export function clampMovePercent(value) {
+  const number = typeof value === "number"
+    ? value
+    : typeof value === "string" && value.trim()
+      ? Number(value.trim())
+      : NaN;
+  if (!Number.isFinite(number)) return null;
+  return Math.min(100, Math.max(0, Math.round(number)));
+}
+
+// /ess/move 12 keeps the last color while the picture differs from the previous look by more than 12%.
+export function motionCommand(station, message) {
+  const address = String(message?.address || "").replace(/\/+$/, "").toLowerCase();
+  const stationName = String(station || "").toLowerCase();
+  if (address !== `/${stationName}/move` && address !== "/move") return null;
+  const args = Array.isArray(message?.args) ? message.args : [];
+  if (!args.length) return null;
+  return clampMovePercent(args[0]);
+}
+
 export function controlCommand(station, message) {
   const address = String(message?.address || "").replace(/\/+$/, "").toLowerCase();
   const stationName = String(station || "").toLowerCase();

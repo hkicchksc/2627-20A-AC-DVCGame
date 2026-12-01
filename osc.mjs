@@ -1,5 +1,5 @@
 import dgram from "node:dgram";
-import { blackCommand, controlCommand, decodeOscPacket } from "./osc-listen.mjs";
+import { blackCommand, clampMovePercent, controlCommand, decodeOscPacket, motionCommand } from "./osc-listen.mjs";
 
 function oscPad(buffer) {
   const extra = (4 - (buffer.length % 4)) % 4;
@@ -76,12 +76,14 @@ export function createOsc(station) {
   let last = null;
   let stateKey = "";
   let black = false;
+  let movePercent = 8;
   let listenError = "";
   let onBlack = () => {};
   let onControl = () => {};
+  let onMotion = () => {};
   let listening = false;
-  const controlGap = new Map();
-  const controlHeld = new Map();
+  let controlSeq = 0;
+  let controlAction = "";
 
   function view() {
     return {
@@ -93,8 +95,23 @@ export function createOsc(station) {
       listenPort,
       listenAddress: `/${station}/black`,
       black,
+      movePercent,
       listenError,
+      controlSeq,
+      controlAction,
     };
+  }
+
+  function applyMove(next) {
+    const value = clampMovePercent(next);
+    if (value == null) return view();
+    const changed = value !== movePercent;
+    movePercent = value;
+    if (changed) {
+      console.log(`move ${movePercent}% · /${station}/move`);
+      onMotion(movePercent);
+    }
+    return view();
   }
 
   function applyBlack(next) {
@@ -117,6 +134,11 @@ export function createOsc(station) {
       const value = Math.round(Number(body.port));
       if (!Number.isFinite(value) || value < 1 || value > 65535) rejected.push("port");
       else port = value;
+    }
+    if (body?.movePercent != null && body.movePercent !== "") {
+      const value = clampMovePercent(body.movePercent);
+      if (value == null) rejected.push("movePercent");
+      else applyMove(value);
     }
     return { ...view(), rejected };
   }
@@ -156,26 +178,10 @@ export function createOsc(station) {
     return transmit(kind, text, number);
   }
 
-  function controlEdge(action, down, latched) {
-    if (!latched) {
-      if (!down) return false;
-      const now = Date.now();
-      if (now - (controlGap.get(action) || 0) < 400) return false;
-      controlGap.set(action, now);
-      return true;
-    }
-    const was = controlHeld.get(action) === true;
-    controlHeld.set(action, down);
-    if (!down || was) return false;
-    const now = Date.now();
-    if (now - (controlGap.get(action) || 0) < 400) return false;
-    controlGap.set(action, now);
-    return true;
-  }
-
-  function listen(handler, control) {
+  function listen(handler, control, motion) {
     if (typeof handler === "function") onBlack = handler;
     if (typeof control === "function") onControl = control;
+    if (typeof motion === "function") onMotion = motion;
     if (listening) return;
     listening = true;
     const inbound = dgram.createSocket("udp4");
@@ -193,15 +199,19 @@ export function createOsc(station) {
       for (const message of messages) {
         const next = blackCommand(station, message);
         if (next != null) applyBlack(next);
+        const move = motionCommand(station, message);
+        if (move != null) applyMove(move);
         const run = controlCommand(station, message);
-        if (!run || !controlEdge(run.action, run.down, run.latched)) continue;
+        if (!run?.down) continue;
+        controlSeq += 1;
+        controlAction = run.action;
         console.log(`osc in /${station}/${run.action}`);
-        onControl(run.action);
+        onControl({ action: run.action, seq: controlSeq });
       }
     });
     inbound.bind(listenPort, "0.0.0.0", () => {
       listenError = "";
-      console.log(`OSC in udp://0.0.0.0:${listenPort} · /${station}/black /${station}/start /${station}/reset /${station}/restart`);
+      console.log(`OSC in udp://0.0.0.0:${listenPort} · /${station}/black /${station}/start /${station}/reset /${station}/restart /${station}/move`);
     });
   }
 
@@ -220,7 +230,14 @@ export async function handleOsc(req, res, pathname, osc) {
   try {
     if (pathname === "/api/black" && req.method === "GET") {
       const row = osc.view();
-      reply(res, 200, { black: row.black, listenPort: row.listenPort, listenAddress: row.listenAddress });
+      reply(res, 200, {
+        black: row.black,
+        listenPort: row.listenPort,
+        listenAddress: row.listenAddress,
+        movePercent: row.movePercent,
+        controlSeq: row.controlSeq,
+        controlAction: row.controlAction,
+      });
       return true;
     }
     if (pathname === "/api/black" && req.method === "POST") {
